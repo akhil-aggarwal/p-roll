@@ -1,0 +1,31 @@
+'use client';
+import { useState } from 'react';
+import { at } from '@/lib/pay.mjs';
+import { photoOk } from '@/lib/person.mjs';
+import { byName, clock, num, today } from '@/lib/format';
+import { useApp } from './App';
+import { Pic, UnitChips } from './ui';
+import StaffForm from './StaffForm';
+
+const PER = { hourly: '/hour', daily: '/day', monthly: '/month', contract: '/day + kg' };
+export default function Staff() {
+  const { data, unit, find, store, toast } = useApp(), [showLeft, setShowLeft] = useState(false), [form, setForm] = useState(null);
+  const gone = s => s.left && s.left < today(), list = data.staff.filter(s => (!unit || s.unit === unit) && (showLeft || !gone(s))).sort(byName);
+  // Private details are read only when the form opens. If that fails the form stays shut, so blanks can never be saved over them.
+  async function edit(id) {
+    try { setForm({ id, details: await store.get('private', id) || {} }); }
+    catch (e) { console.error(e); toast('Could not open this person. Check the internet and try again.'); }
+  }
+  return <>
+    <div className="row between"><h2>{list.length} staff</h2><button className="main" onClick={() => setForm({ id: '', details: {} })}>Register person</button></div>
+    <UnitChips />
+    <div className="list">{list.map(s => {
+      const t = at(find('pay', s.id)?.terms, today()), h = at(s.hoursHist, today());
+      return <button key={s.id} className={`person card ${photoOk(s.photo) ? 'haspic' : ''}`} onClick={() => edit(s.id)}><Pic s={s} /><b>{s.name}</b>
+        <span className="money">{t && (t.type === 'contract' && !+t.rate ? 'Per kg' : `₹${num(+t.rate || 0)}${PER[t.type]}`)}</span>
+        <small>{s.unit}{h && `, ${clock(h.start)} to ${clock(h.end)}`}{t?.type === 'monthly' && `, ${t.offs || 0} offs`}{gone(s) && ', left'}</small></button>;
+    })}</div>
+    {data.staff.some(gone) && <button onClick={() => setShowLeft(!showLeft)}>{showLeft ? 'Hide' : 'Show'} people who left</button>}
+    {form && <StaffForm {...form} onClose={() => setForm(null)} />}
+  </>;
+}

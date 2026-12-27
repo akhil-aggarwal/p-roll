@@ -1,0 +1,76 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    // People sign in with Google. Only a verified email that is listed in `users` gets in.
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function me() { return request.auth.token.email.lower(); }
+    function role() { return get(/databases/$(db)/documents/users/$(me())).data.role; }
+    function owner() { return signedIn() && role() == 'owner'; }
+    function team()  { return signedIn() && role() in ['owner', 'staff']; }
+
+    // Owners decide who can sign in. Nobody can change or remove their own access,
+    // so there is always an owner left.
+    match /users/{email} {
+      allow get: if signedIn() && (email == me() || owner());
+      allow list: if owner();
+      allow create, update: if owner() && email != me() && email == email.lower()
+        && request.resource.data.role in ['owner', 'staff'];
+      allow delete: if owner() && email != me();
+    }
+
+    // Managers see names, photos and item names, never salaries, rates,
+    // balances, phone numbers, address, ID or bank details.
+    match /staff/{id}    { allow read: if team(); allow write: if owner(); }
+    match /items/{id}    { allow read: if team(); allow write: if owner(); }
+    match /settings/{id} { allow read: if team(); allow write: if owner(); }
+    // A lock says only that a month is paid and closed. No amounts.
+    match /locks/{id}    { allow read: if team(); allow write: if owner(); }
+
+    match /attendance/{id} {
+      function next() { return request.resource.data; }
+      function open() { return !exists(/databases/$(db)/documents/locks/$(id[0:7] + '_' + next().staffId)); }
+      function valid() {
+        return next().by == request.auth.uid
+          && id == next().date + '_' + next().staffId
+          && next().status in ['', 'P', 'H', 'C', 'A', 'O'];
+      }
+      // Something already written is being changed.
+      function altered() {
+        return (resource.data.status != '' && resource.data.status != next().status)
+          || (resource.data.in != '' && resource.data.in != next().in)
+          || (resource.data.out != '' && resource.data.out != next().out)
+          || (resource.data.work.size() > 0 && resource.data.work != next().work);
+      }
+      // Then the old values must be saved in the change record at the same time.
+      function recorded() {
+        let h = getAfter(/databases/$(db)/documents/history/$(next().rev)).data;
+        return h.attendanceId == id && h.by == request.auth.uid
+          && h.before.status == resource.data.status && h.before.in == resource.data.in
+          && h.before.out == resource.data.out && h.before.work == resource.data.work;
+      }
+      allow read: if team();
+      allow create: if team() && valid() && open();
+      allow update: if team() && valid() && open() && (!altered() || recorded());
+      allow delete: if false;
+    }
+    // The change record can be added to, but never edited or deleted.
+    match /history/{id} {
+      allow read: if owner();
+      allow create: if team() && request.resource.data.by == request.auth.uid;
+    }
+
+    // Managers' payments go through the server (app/api/payment), which checks the limit.
+    match /payments/{id} { allow read: if team(); allow write: if owner(); }
+    match /requests/{id} { allow read: if team(); allow write: if owner(); }
+
+    // Owners only.
+    match /warnings/{id}  { allow read, write: if owner(); }
+    match /slips/{id}     { allow read, write: if owner(); }
+    match /opening/{id}   { allow read, write: if owner(); }
+    match /remarks/{id}   { allow read, write: if owner(); }
+    match /private/{id}   { allow read, write: if owner(); }
+    match /pay/{id}       { allow read, write: if owner(); }
+    match /itemRates/{id} { allow read, write: if owner(); }
+    match /shares/{id}    { allow read, write: if owner(); }
+  }
+}

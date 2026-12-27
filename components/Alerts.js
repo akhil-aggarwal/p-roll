@@ -1,0 +1,38 @@
+'use client';
+import { useState } from 'react';
+import { give } from '@/lib/ledger.mjs';
+import { rulesOn } from '@/lib/rules.mjs';
+import { nice, rs, today, when } from '@/lib/format';
+import { useApp, useRows } from './App';
+import { useShell } from './Shell';
+import { MoneyBar } from './ui';
+
+const TEXT = { unmarked: ['not marked', 'Attendance was not marked'], noOut: ['no out time', 'Out time is missing'], noWork: ['roasting missing', 'In and out time given, but no roasting work'] };
+export default function Alerts() {
+  const { owner, user, cfg, find, batch, toast } = useApp(), { go, todo, warnings, requests, money, count } = useShell(), [old, setOld] = useState(false), t = today(), keepPct = rulesOn(cfg, t).keepPct;
+  const name = id => find('staff', id)?.name || 'Removed person', stamp = () => ({ by: user.uid, byName: user.name || user.email, at: new Date().toISOString() });
+  function approve(q) {
+    const a = give({ body: { staffId: q.staffId, amount: q.amount, date: t, key: q.id, note: [q.note, `Asked by ${q.byName}`].filter(Boolean).join(', '), reason: q.reason, sure: true }, staff: find('staff', q.staffId), pos: money[q.staffId], cfg, user, now: new Date().toISOString(), today: t });
+    if (a.status !== 'saved') return toast(a.message || 'Not saved');
+    batch([...a.writes, ['requests', q.id, { state: 'approved', decided: stamp() }, 'merge']]); toast(`Approved. ${rs(q.amount)} added to ${name(q.staffId)}'s payments.`);
+  }
+  return <>
+    {!count && <p className="left all">Nothing to check</p>}
+    {owner && requests.length > 0 && <><h2>Approve</h2>{requests.map(q => { const m = money?.[q.staffId]; return <section key={q.id} className="card ask"><div className="row between"><h3>{name(q.staffId)}</h3><b className="money">{rs(q.amount)}</b></div>
+      <p>{q.reason}</p><small>Asked by {q.byName}, {when(q.at)}. This is more than earned so far{m && m.paid + q.amount > m.earned ? `, by ${rs(m.paid + q.amount - m.earned)}` : ''}.</small>{m && <MoneyBar earned={m.earned} paid={m.paid} keepPct={keepPct} />}
+      <div className="row"><button className="excel grow" onClick={() => approve(q)}>Approve</button><button className="remove grow" onClick={() => { batch([['requests', q.id, { state: 'rejected', decided: stamp() }, 'merge']]); toast('Request rejected'); }}>Reject</button></div></section>; })}</>}
+    {owner && warnings.length > 0 && <><h2>Payments over the limit</h2>{[...warnings].sort((a, b) => a.at < b.at ? 1 : -1).map(w => <Warning key={w.id} w={w} name={name} onCheck={() => { batch([['warnings', w.id, { checked: true, checkedBy: user.name || user.email, checkedAt: new Date().toISOString() }, 'merge']]); toast('Marked as checked'); }} />)}</>}
+    {todo.length > 0 && <><h2>Attendance</h2><div className="list">{todo.map(a => <button key={a.kind + a.date} className="card remind" onClick={() => go(a.kind === 'noWork' ? 'roast' : 'day', { date: a.date, only: a.kind === 'noWork' ? '' : a.kind })}><span className="row between"><b>{a.date === t ? 'Today' : nice(a.date)}</b><span className="tag hot">{a.people.length} {TEXT[a.kind][0]}</span></span><span>{TEXT[a.kind][1]}: {a.people.slice(0, 6).map(s => s.name).join(', ')}{a.people.length > 6 && ` and ${a.people.length - 6} more`}</span></button>)}</div></>}
+    {owner && <button onClick={() => setOld(!old)}>{old ? 'Hide' : 'Show'} checked warnings</button>}
+    {old && <Checked name={name} />}
+  </>;
+}
+function Checked({ name }) {
+  const rows = useRows('warnings', { checked: true });
+  return !rows ? <p>Loading…</p> : rows.length ? [...rows].sort((a, b) => a.at < b.at ? 1 : -1).slice(0, 60).map(w => <Warning key={w.id} w={w} name={name} />) : <p className="soft">None yet.</p>;
+}
+const Warning = ({ w, name, onCheck }) => (
+  <section className={`card ${onCheck ? 'over' : ''}`}><div className="row between"><h3>{name(w.staffId)}</h3><b className="money">{rs(w.amount)}</b></div>
+    <p>Reason: {w.reason}</p><small>Given by {w.byName}, {when(w.at)}. Earned {rs(w.earned)}, already taken {rs(w.paidBefore)}. Over your limit by {rs(w.overBy)}.</small>
+    {onCheck ? <button onClick={onCheck}>Mark as checked</button> : <small>Checked by {w.checkedBy}, {when(w.checkedAt)}</small>}</section>
+);
