@@ -23,9 +23,6 @@ export function UnitChips() {
   return <div className="row chips">{['', ...cfg.units].map(u => <button key={u} aria-pressed={unit === u} onClick={() => setUnit(u)}>{u || 'All units'}</button>)}</div>;
 }
 
-const shareName = n => n === 50 ? 'Half rate' : n === 75 ? '3/4 rate' : n === 100 ? 'Full rate' : `${n}% of rate`;
-export const shareOptions = v => [...new Set([50, 75, 100, ...(v == null ? [] : [Number(v)])])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{shareName(n)}</option>);
-
 // How much of the earnings is already taken. Green is safe, orange is over the limit, red is more than earned.
 export function MoneyBar({ earned, paid, keepPct, text = true }) {
   const limit = 100 - keepPct, pct = earned > 0 ? paid / earned * 100 : paid > 0 ? 101 : 0, kind = paid > earned ? 'red' : pct > limit + 1e-6 ? 'orange' : 'green';

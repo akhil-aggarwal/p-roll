@@ -12,7 +12,7 @@ function fake(data) {
   return { data, collection: c => q(c), runTransaction: async f => { wrote = false; return f({ get: async r => read(r), getAll: async (...r) => r.map(read), set: (r, v) => { wrote = true; (data[r.c] ||= {})[r.id] = v; } }); } };
 }
 const db = () => fake({ users: { 'm@gmail.com': { role: 'staff', name: 'Factory Manager' }, 'x@gmail.com': { role: '' } }, staff: { s: { name: 'A', joined: '2026-01-01' } }, pay: { s: { terms: [{ from: '2026-01-01', type: 'daily', rate: 500 }] } },
-  attendance: Object.fromEntries(monthDates('2026-12').slice(0, 20).map(date => [`${date}_s`, { date, staffId: 's', status: 'P' }])), payments: { old: { staffId: 's', amount: 7500, date: '2026-12-10', settled: '' }, done: { staffId: 's', amount: 9000, date: '2026-11-10', settled: '2026-11' } } });
+  attendance: Object.fromEntries(monthDates('2026-12').slice(0, 20).map(date => [`${date}_s`, { date, staffId: 's', status: 'P', in: '09:00', out: '18:00' }])), payments: { old: { staffId: 's', amount: 7500, date: '2026-12-10', settled: '' }, done: { staffId: 's', amount: 9000, date: '2026-11-10', settled: '2026-11' } } });
 const go = (d, o, uid = 'm') => handlePayment({ db: d, uid, email: uid && `${uid.toUpperCase()}@gmail.com`, today: '2026-12-20', now: 'n', body: { staffId: 's', date: '2026-12-20', key: 'abcdefgh1', ...o } });
 
 test('server: earned 10000, taken 7500', async () => {
@@ -28,3 +28,5 @@ test('server: refuses strangers and bad entries', async () => {
   for (const o of [{ amount: -1 }, { amount: 5, staffId: 'zz' }, { amount: 5, staffId: '../users' }, { amount: 5, date: '2026-12-21' }, { amount: 5, key: 'A/b' }]) assert.equal((await go(db(), o)).code, 400);
 });
 test('the day is counted in India', () => assert.equal(todayInIndia(new Date('2026-12-26T19:00:00Z')), '2026-12-27'));
+
+test('server: a manager whose payments tick is off is refused', async () => { const d = db(); d.data.users['m@gmail.com'].perms = { payments: false }; assert.equal((await go(d, { amount: 5 })).code, 403); });

@@ -1,16 +1,20 @@
 'use client';
 import { useState } from 'react';
 import { today } from '@/lib/format';
+import { useApp } from './App';
 import { useShell } from './Shell';
 import { Icon } from './icons';
 import RegisterForm from './RegisterForm';
+import Backup from './Backup';
 
-const LIST = [['salary', 'Salary', 'Monthly pay, slips and closing a month', 'salary'], ['staff', 'Staff', 'Register or edit people', 'staff'], ['roast', 'Roasting', 'Kg roasted by each person', 'roast'], ['rates', 'Roasting rates', 'Rate per kg for each item', 'rate'], ['settings', 'Settings', 'Limits, units, groups and shifts', 'gear']];
+// Screen, name, what it is for, icon, and the permission it needs ('owner' for owners only).
+const LIST = [['salary', 'Salary', 'Monthly pay, slips and balances', 'salary', 'salary'], ['staff', 'Staff', 'Register or edit people', 'staff', 'staff'], ['roast', 'Roasting', 'Kg roasted by each person', 'roast', 'owner'], ['rates', 'Roasting rates', 'Rate per kg for each item', 'rate', 'rates'], ['settings', 'Settings', 'Limits, units, groups and shifts', 'gear', 'owner'], ['accounts', 'Accounts and permissions', 'Who can sign in and what each one can do', 'lock', 'owner'], ['record', "Managers' record", 'Missed times, late entries and changes', 'bell', 'owner']];
 export default function More() {
-  const { go } = useShell(), [sheet, setSheet] = useState(false);
+  const { go } = useShell(), { owner, can } = useApp(), [sheet, setSheet] = useState(false);
   return <div className="list menu">
-    {LIST.map(([k, t, d, icon]) => <button key={k} onClick={() => go(k)}><Icon name={icon} /><span><b>{t}</b><small>{d}</small></span></button>)}
-    <button onClick={() => setSheet(true)}><Icon name="sheet" /><span><b>Attendance sheet</b><small>Download the register for Excel</small></span></button>
+    {LIST.filter(x => x[4] === 'owner' ? owner : can(x[4])).map(([k, t, d, icon]) => <button key={k} onClick={() => go(k)}><Icon name={icon} /><span><b>{t}</b><small>{d}</small></span></button>)}
+    {can('sheet') && <button onClick={() => setSheet(true)}><Icon name="sheet" /><span><b>Attendance sheet</b><small>Download the register for Excel</small></span></button>}
+    {owner && <Backup />}
     {sheet && <RegisterForm date={today()} onClose={() => setSheet(false)} />}
   </div>;
 }

@@ -11,7 +11,7 @@ import { Modal, MoneyBar, Pic } from './ui';
 export default function GiveMoney({ id: first = '', onClose }) {
   const { store, user, owner, data, cfg, batch, find, toast } = useApp(), { money } = useShell();
   const [id, setId] = useState(first), [search, setSearch] = useState(''), [amount, setAmount] = useState(''), [ask, setAsk] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [key] = useState(() => uid() + 'pay');
-  const s = find('staff', id), pos = owner && id ? money[id] : null, t = today(), keepPct = rulesOn(cfg, t).keepPct, n = Number(amount);
+  const s = find('staff', id), pos = money && id ? money[id] : null, t = today(), keepPct = rulesOn(cfg, t).keepPct, n = Number(amount);
 
   if (!s) {
     const list = data.staff.filter(x => employedOn(x, t) && x.name.toLowerCase().includes(search.trim().toLowerCase())).sort(byName);

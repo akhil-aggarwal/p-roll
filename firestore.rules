@@ -4,9 +4,14 @@ service cloud.firestore {
     // People sign in with Google. Only a verified email that is listed in `users` gets in.
     function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
     function me() { return request.auth.token.email.lower(); }
-    function role() { return get(/databases/$(db)/documents/users/$(me())).data.role; }
-    function owner() { return signedIn() && role() == 'owner'; }
-    function team()  { return signedIn() && role() in ['owner', 'staff']; }
+    function my() { return get(/databases/$(db)/documents/users/$(me())).data; }
+    function owner() { return signedIn() && my().role == 'owner'; }
+    function team()  { return signedIn() && my().role in ['owner', 'staff']; }
+    // One tick in the permission chart. Attendance and payments are on unless an owner turns them off.
+    function can(p) {
+      return signedIn() && (my().role == 'owner'
+        || (my().role == 'staff' && my().get('perms', {}).get(p, p in ['attendance', 'payments']) == true));
+    }
 
     // Owners decide who can sign in. Nobody can change or remove their own access,
     // so there is always an owner left.
@@ -18,10 +23,24 @@ service cloud.firestore {
       allow delete: if owner() && email != me();
     }
 
-    // Managers see names, photos and item names, never salaries, rates,
-    // balances, phone numbers, address, ID or bank details.
-    match /staff/{id}    { allow read: if team(); allow write: if owner(); }
-    match /items/{id}    { allow read: if team(); allow write: if owner(); }
+    // Everyone in the team sees names, photos and item names.
+    match /staff/{id} {
+      // The fixed weekly off affects pay, so it needs the salary tick.
+      function sameOff() {
+        return request.resource.data.get('offDay', -1) == (resource == null ? -1 : resource.data.get('offDay', -1))
+          && request.resource.data.get('offHist', []) == (resource == null ? [] : resource.data.get('offHist', []));
+      }
+      allow read: if team();
+      allow create, update: if can('staff') && (can('salary') || sameOff());
+    }
+    // Asking to let someone work on their weekly off. Only an owner can allow it.
+    match /offwork/{id} {
+      allow read: if team();
+      allow create: if owner() || (can('attendance') && request.resource.data.state == 'waiting' && request.resource.data.by == request.auth.uid
+        && id == request.resource.data.date + '_' + request.resource.data.staffId);
+      allow update: if owner();
+    }
+    match /items/{id}    { allow read: if team(); allow create, update: if can('rates'); }
     match /settings/{id} { allow read: if team(); allow write: if owner(); }
     // A lock says only that a month is paid and closed. No amounts.
     match /locks/{id}    { allow read: if team(); allow write: if owner(); }
@@ -32,45 +51,72 @@ service cloud.firestore {
       function valid() {
         return next().by == request.auth.uid
           && id == next().date + '_' + next().staffId
-          && next().status in ['', 'P', 'H', 'C', 'A', 'O'];
+          && next().status in ['', 'P', 'H', 'C', 'A', 'O']
+          // Nobody is present without an In time.
+          && (next().status in ['', 'A', 'O'] || next().in != '')
+          // Factory work with roasting needs the roasting times.
+          && (!(next().status in ['P', 'H']) || next().work.size() == 0 || next().get('spells', []).size() > 0)
+          // Allowing full pay for a late or short day needs its own permission.
+          && (next().get('auto', '') in ['', 'late', 'early'] || can('fullDay')
+            || (resource != null && resource.data.get('auto', '') == next().auto));
       }
       // Something already written is being changed.
       function altered() {
         return (resource.data.status != '' && resource.data.status != next().status)
           || (resource.data.in != '' && resource.data.in != next().in)
           || (resource.data.out != '' && resource.data.out != next().out)
-          || (resource.data.work.size() > 0 && resource.data.work != next().work);
+          || (resource.data.work.size() > 0 && resource.data.work != next().work)
+          || (resource.data.get('spells', []).size() > 0 && resource.data.spells != next().get('spells', []));
       }
       // Then the old values must be saved in the change record at the same time.
       function recorded() {
         let h = getAfter(/databases/$(db)/documents/history/$(next().rev)).data;
         return h.attendanceId == id && h.by == request.auth.uid
           && h.before.status == resource.data.status && h.before.in == resource.data.in
-          && h.before.out == resource.data.out && h.before.work == resource.data.work;
+          && h.before.out == resource.data.out && h.before.work == resource.data.work
+          && h.before.get('spells', []) == resource.data.get('spells', []);
+      }
+      // Managers may change only the last few days (Settings, 2 at first). Older days they can only finish.
+      function digit(a, b) { return int(id[a:a + 1]) * 10 + int(id[b:b + 1]); }
+      function settings() { return /databases/$(db)/documents/settings/main; }
+      function editDays() { return exists(settings()) ? get(settings()).data.get('editDays', 2) : 2; }
+      function day() { return timestamp.date(digit(0, 1) * 100 + digit(2, 3), digit(5, 6), digit(8, 9)); }
+      // On a person's fixed weekly off, managers can mark nothing until an owner allows it.
+      function dayOpen() {
+        return get(/databases/$(db)/documents/staff/$(next().staffId)).data.get('offDay', -1) != day().dayOfWeek() % 7
+          || get(/databases/$(db)/documents/offwork/$(id)).data.state == 'approved';
+      }
+      // A day in India ends at 18:30 UTC.
+      function recent() {
+        return request.time < day() + duration.value(editDays() * 1440 + 1110, 'm');
       }
       allow read: if team();
-      allow create: if team() && valid() && open();
-      allow update: if team() && valid() && open() && (!altered() || recorded());
+      allow create: if can('attendance') && valid() && open() && (owner() || (recent() && dayOpen()));
+      allow update: if can('attendance') && valid() && open() && (!altered() || recorded())
+        && (owner() || (dayOpen() && (recent() || (resource.data.status != '' && !altered()))));
       allow delete: if false;
     }
     // The change record can be added to, but never edited or deleted.
     match /history/{id} {
       allow read: if owner();
-      allow create: if team() && request.resource.data.by == request.auth.uid;
+      allow create: if can('attendance') && request.resource.data.by == request.auth.uid;
     }
 
     // Managers' payments go through the server (app/api/payment), which checks the limit.
-    match /payments/{id} { allow read: if team(); allow write: if owner(); }
-    match /requests/{id} { allow read: if team(); allow write: if owner(); }
+    match /payments/{id} { allow read: if can('payments') || can('salary'); allow write: if owner(); }
+    match /requests/{id} { allow read: if can('payments'); allow write: if owner(); }
+
+    // Sensitive. Each needs its own tick.
+    match /contacts/{id}  { allow read, create, update: if can('staff'); }
+    match /private/{id}   { allow read, create, update: if can('ids'); }
+    match /pay/{id}       { allow read, create, update: if can('salary'); }
+    match /itemRates/{id} { allow read: if can('salary') || can('rates'); allow create, update: if can('rates'); }
+    match /slips/{id}     { allow read: if can('salary'); allow write: if owner(); }
+    match /opening/{id}   { allow read: if can('salary'); allow write: if owner(); }
+    match /remarks/{id}   { allow read: if can('salary'); allow write: if owner(); }
+    match /offpay/{id}    { allow read: if can('salary'); allow write: if owner(); }
 
     // Owners only.
     match /warnings/{id}  { allow read, write: if owner(); }
-    match /slips/{id}     { allow read, write: if owner(); }
-    match /opening/{id}   { allow read, write: if owner(); }
-    match /remarks/{id}   { allow read, write: if owner(); }
-    match /private/{id}   { allow read, write: if owner(); }
-    match /pay/{id}       { allow read, write: if owner(); }
-    match /itemRates/{id} { allow read, write: if owner(); }
-    match /shares/{id}    { allow read, write: if owner(); }
   }
 }

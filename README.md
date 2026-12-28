@@ -9,7 +9,7 @@ With no Firebase settings, it runs in trial mode with sample staff.
 2. **Rules.** Firestore > Rules: paste all of `firestore.rules` and publish. Do this before entering real data, and again whenever this file changes.
 3. **First owner.** Everyone signs in with their own Google account. Only the first owner is added by hand:
    Firestore > Data: start a collection named `users`. Add a document whose ID is your Google email in small letters, with two text fields: `role` = `owner` and `name` = your name.
-   After you go live, add the other 4 accounts in the app: More > Settings > Who can sign in.
+   After you go live, add the other 4 accounts in the app: More > Accounts and permissions.
 4. **GitHub.** Upload these files to a new repo. Do not upload `node_modules`, `.next` or any `.env` file with real values.
 5. **Vercel.** Import the repo; it detects Next.js. Under Environment Variables, add the four `NEXT_PUBLIC_` names in `.env.example` with the values from Firebase > Project settings > Your apps > Web app.
 6. **Payment check.** Firebase > Project settings > Service accounts > Generate new private key. In Vercel, add `FIREBASE_SERVICE_ACCOUNT` and paste the whole file as its value. This key opens all data, so never put it on GitHub or in a chat. Managers cannot enter payments until this is done.
@@ -24,9 +24,11 @@ Sign in as a manager and confirm that you cannot see Home, Salary or Staff. Ente
 
 ## Who sees what
 
-- Only Google accounts on the list in Settings get in. Owners can add or remove accounts, but not their own.
+- Only Google accounts listed under More > Accounts and permissions get in. Owners can add or remove accounts, but not their own.
 - `owner`: everything.
-- `staff`: Attendance, Roasting, Payments (what was given, never the balance) and Alerts. The rules block salaries, rates, balances, warnings, phone numbers, address, Aadhaar, PAN and bank details.
+- `staff` (managers): what an owner ticks in the permission chart. At first only attendance, roasting and payments. Extra ticks: attendance sheet, full pay for late days, adding staff, ID and bank details, salaries and balances, roasting rates. Firestore rules and the server enforce these too.
+- When a manager adds a person, every owner sees "Set pay" on Home and under Alerts until it is set.
+- Always owners only: approving requests, changing payments, closing months, settings and accounts.
 - Signing out clears the copy kept on that device.
 
 ## Payments
@@ -39,17 +41,25 @@ Sign in as a manager and confirm that you cannot see Home, Salary or Staff. Ente
 
 ## Attendance
 
-- Phone, today: tap In, then Out. Computer or an earlier date: type 905, 530, A, P, H, O or C and press Enter.
+- Phone, today: tap In, then Out. Computer or an earlier date: type 905, 530, A or O and press Enter. Nobody can be present without an In time.
 - Late by the limit in Settings (2 hours) makes a half day for daily and salaried staff. Only an owner can allow a full day.
-- Alerts: days not marked (from the next day), and missing out times or roasting work (from 8 PM). They show inside the app, not as phone notifications.
+- A day without an Out time is on hold: no pay, no money from a manager, and the month cannot be closed. From the next day it stays under **Must finish** for managers until they fill it. Contract work without kg is the same. Owners get no alert; they can look under More > Managers' record.
+- Managers can change only the last 2 days (Settings). Older days they can finish, but not change.
+- Alerts: days not marked (managers and owners, from the next day), and missing out times or roasting work (managers, from 8 PM). They show inside the app, not as phone notifications.
 - Working less than the limit in Settings (2 hours) gives no pay for that day to daily wage and salaried staff. For salaried staff it counts as a full off. Only an owner can allow the pay.
 - When something already written is changed, the old value, the person and the time are kept. Owners see it by tapping the day in the calendar.
+
+## Backup
+
+More > Download backup saves everything in one file, including Aadhaar and bank details. Do it once a month and keep the file somewhere safe.
 
 ## Pay rules
 
 - Hourly: hours x rate. Lunch is not cut. Daily: full wage, half for a half day. No overtime.
-- Salaried: agreed offs are paid on any day. Each one beyond them cuts salary / 30. A half day counts as half an off. Unused offs are not paid extra.
-- Contract: kg x item rate; a person's own rate replaces the normal one. Wage and contract on one day: wage + contract at the person's share.
+- Salaried: agreed offs are paid on any day. Each one beyond them cuts salary / 30. A half day counts as half an off. If offs are left unused, an owner decides in Salary whether to pay them at salary / 30, before the month can be closed.
+- Fixed weekly off (set in the staff form by owners): the day counts as Off by itself and attendance is locked. A manager sends a request with a reason; after an owner allows it, the day is paid extra. The salary already covers these offs, so do not count them again in the paid offs.
+- Contract: kg x item rate; a person's own rate replaces the normal one.
+- Factory work and roasting on one day: (Out - In - roasting time) x one day's pay / duty hours, plus every kg at the full rate. The factory part stops at one day's pay. Late and short-day limits do not apply on such a day. The kg is saved only with the roasting From and To times.
 
 ## Where things are
 

@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { addDays } from '@/lib/pay.mjs';
+import { addDays, employedOn, weeklyOff } from '@/lib/pay.mjs';
 import { registerFile } from '@/lib/sheet.mjs';
 import { fullDate, grouped, saveFile, today } from '@/lib/format';
 import { useApp } from './App';
@@ -21,7 +21,7 @@ export default function RegisterForm({ date, onClose }) {
       if (!people.length) { setBusy(false); return setError('No staff in these dates.'); }
       await saveFile(`attendance-${from}-to-${to}.xlsx`, registerFile({
         title: `Attendance ${fullDate(from)} to ${fullDate(to)}${unit ? ', ' + unit : ''}`, dates,
-        groups: grouped(people, cfg.groups).map(g => ({ name: g.name, people: g.people.map(s => ({ name: s.name, days: of[s.id] || {} })) })),
+        groups: grouped(people, cfg.groups).map(g => ({ name: g.name, people: g.people.map(s => ({ name: s.name, days: Object.fromEntries(dates.map(d => [d, of[s.id]?.[d]?.status || !(weeklyOff(s, d) && employedOn(s, d) && d <= today()) ? of[s.id]?.[d] : { status: 'O' }])) })) })),
       }));
       onClose();
     } catch (x) { console.error(x); setBusy(false); setError(x.code === 'unavailable' ? 'Connect to the internet to download the sheet.' : 'Not downloaded: ' + (x.message || x.code)); }

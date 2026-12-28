@@ -1,20 +1,25 @@
 'use client';
 import { useState } from 'react';
-import { hours, isWorking } from '@/lib/pay.mjs';
-import { clock, num, STATUS, today } from '@/lib/format';
+import { hours, isMixed, isWorking } from '@/lib/pay.mjs';
+import { clock, nice, num, STATUS, today } from '@/lib/format';
 import { nowTime, readTime } from '@/lib/time.mjs';
 import { useRecord } from '@/lib/useRecord';
 import { useApp } from './App';
 import { Icon } from './icons';
-import { Pic } from './ui';
+import { Modal, Pic } from './ui';
 import MoreSheet from './MoreSheet';
 
 const brief = t => clock(t).replace(/ [AP]M/, '');
 
 export default function DayRow({ s, date, saved, typing, onDayChanged }) {
-  const { toast } = useApp(), rec = useRecord(s, date, saved), { r, latest, plan, rule, short, locked, setTimes, setStatus } = rec;
-  const [more, setMore] = useState(false);
+  const { toast, owner, batch, user } = useApp(), rec = useRecord(s, date, saved), { r, latest, plan, rule, short, locked, off, setTimes, setStatus } = rec;
+  const [more, setMore] = useState(false), [ask, setAsk] = useState(false);
   const away = r.status === 'A' || r.status === 'O', worked = isWorking(r.status) ? hours(r.in, r.out) : 0;
+
+  // On a weekly off: an owner allows the work at once, a manager asks for it with a reason.
+  const mine = () => ({ date, staffId: s.id, by: user.uid, byName: user.name || user.email || '', at: new Date().toISOString() });
+  function allow() { batch([['offwork', `${date}_${s.id}`, { ...(off === 'off' ? { ...mine(), reason: '' } : {}), state: 'approved', decided: { by: user.uid, byName: user.name || '', at: new Date().toISOString() } }, 'merge']]); toast(`${s.name} may work on this off day`); }
+  function send(e) { e.preventDefault(); batch([['offwork', `${date}_${s.id}`, { ...mine(), state: 'waiting', reason: e.currentTarget.reason.value.trim() }]]); setAsk(false); toast('Sent to the owners. Attendance opens after one of them allows it.'); }
 
   const stamp = k => {
     if (date !== today()) return onDayChanged();
@@ -27,14 +32,15 @@ export default function DayRow({ s, date, saved, typing, onDayChanged }) {
   function typed(k, text) {
     const t = text.trim();
     if (!t) return setTimes({ [k]: '' });
-    const mark = k === 'in' && { a: 'A', p: 'P', h: 'H', o: 'O', c: s.roasts ? 'C' : undefined }[t.toLowerCase()];
+    const mark = k === 'in' && { a: 'A', o: 'O' }[t.toLowerCase()];
+    if (/^[phc]$/i.test(t)) { toast(`${s.name}: type the In time, not ${t.toUpperCase()}. For half day or contract, tap ⋯ after the time.`); return false; }
     if (mark) return setStatus(mark) && mark;
     const v = readTime(t, k === 'in' ? plan.start : plan.end);
     if (!v) { toast(`${s.name}: "${t}" is not a time. Type it like 905 or 9:05.`); return false; }
     return setTimes({ [k]: v });
   }
 
-  const note = short ? `Under ${rule.minMins / 60} hours, no pay` : { late: 'Late, half day', early: 'Left early, half day' }[r.auto] || (r.status === 'H' ? 'Half day' : r.status === 'C' ? 'Contract' : r.status === 'P' && !r.in && !r.out ? 'Present' : '');
+  const note = short ? `Under ${rule.minMins / 60} hours, no pay` : { late: 'Late, half day', early: 'Left early, half day' }[r.auto] || (isMixed(r) ? 'Factory + roasting' : r.status === 'H' ? 'Half day' : r.status === 'C' ? 'Contract' : r.status === 'P' && !r.in && !r.out ? 'Present' : '');
   const who = <div className="who"><b>{s.name}</b>{!typing && r.in && !away && <small className="times-line">{brief(r.in)}{r.out ? ` to ${brief(r.out)}` : ''}</small>}{note && <small className={short ? 'warn' : `m-${r.status}`}>{note}</small>}{worked >= 13 && <small className="warn">{num(worked)} hours, please check</small>}</div>;
   const dots = <button className="dots" aria-label={`More for ${s.name}`} tabIndex={typing ? -1 : 0} onClick={() => setMore(true)}>⋯</button>;
   const abs = <button className={`m-A abs ${r.status === 'A' ? 'on' : ''}`} aria-label={`${s.name} absent`} aria-pressed={r.status === 'A'} tabIndex={typing ? -1 : 0} disabled={locked} onClick={absent}>A</button>;
@@ -43,7 +49,7 @@ export default function DayRow({ s, date, saved, typing, onDayChanged }) {
     <div className={`drow ${typing ? '' : 'tapping'}`} data-id={s.id}>
       {!typing && <Pic s={s} />}
       {who}
-      {locked ? <span className="closed"><Icon name="lock" />{away ? STATUS[r.status] : r.in || r.out ? `${brief(r.in) || '?'} to ${brief(r.out) || '?'}` : STATUS[r.status] || 'Closed'}</span> : typing ? <>
+      {off && !locked ? <span className="closed offday"><span className="m-O tag">{off === 'waiting' ? 'Waiting for owner' : off === 'rejected' ? 'Not allowed' : 'Weekly off'}</span>{owner ? <button onClick={allow}>Allow work</button> : off === 'off' && <button onClick={() => setAsk(true)}>Ask owner</button>}</span> : locked ? <span className="closed"><Icon name="lock" />{away ? STATUS[r.status] : r.in || r.out ? `${brief(r.in) || '?'} to ${brief(r.out) || '?'}` : STATUS[r.status] || 'Closed'}</span> : typing ? <>
         <TimeBox label={`${s.name} in time`} value={away || (r.status && !r.in) ? { A: 'A', O: 'Off', P: 'P', H: 'H', C: 'C' }[r.status] : clock(r.in)} className={away ? `m-${r.status} on` : ''} row={s.id} onCommit={t => typed('in', t)} />
         <TimeBox label={`${s.name} out time`} value={away ? '' : clock(r.out)} disabled={away} row={s.id} onCommit={t => typed('out', t)} />
         {abs}{dots}
@@ -53,6 +59,9 @@ export default function DayRow({ s, date, saved, typing, onDayChanged }) {
             : <button className="one done" aria-label={`${s.name} done, change`} onClick={() => setMore(true)}>Done</button>}
         {next === 'in' || r.status === 'A' ? abs : <span />}{dots}
       </>}
+      {ask && <Modal onClose={() => setAsk(false)}><form onSubmit={send}><div><h2>Work on off day</h2><p className="soft">{s.name}, {nice(date)}</p></div>
+        <label>Why is {s.name} needed today?<input name="reason" required maxLength={200} autoComplete="off" /></label><p>Do not let the person start work until an owner allows it.</p>
+        <div className="row"><button className="main grow">Send to owners</button><button type="button" className="cancel" onClick={() => setAsk(false)}>Cancel</button></div></form></Modal>}
       {more && <MoreSheet s={s} date={date} rec={rec} onClose={() => setMore(false)} />}
     </div>
   );

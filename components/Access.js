@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useApp, useRows } from './App';
 import { Modal } from './ui';
 
-const ROLE = { owner: 'Owner, sees everything', staff: 'Manager, attendance and payments only' };
+const ROLE = { owner: 'Owner, sees everything', staff: 'Manager, only what you tick below' };
 // Which Google accounts can sign in.
 export default function Access() {
   const { user } = useApp(), rows = useRows('users', {}), [edit, setEdit] = useState(null), mine = (user.email || '').toLowerCase();
@@ -24,7 +24,7 @@ function Form({ u, rows, onClose }) {
     const f = e.currentTarget.elements, email = u.id || f.email.value.trim().toLowerCase();
     if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email)) return setError('Check the email address.');
     if (!u.id && rows.some(x => x.id === email)) return setError('This account is already on the list.');
-    batch([['users', email, { name: f.namedItem('name').value.trim(), role: f.role.value }]]); toast('Saved'); onClose();
+    batch([['users', email, { name: f.namedItem('name').value.trim(), role: f.role.value }, 'merge']]); toast('Saved'); onClose();
   }
   return (
     <Modal onClose={onClose}><form onSubmit={submit}><h2>{u.id ? 'Change account' : 'Add account'}</h2>
