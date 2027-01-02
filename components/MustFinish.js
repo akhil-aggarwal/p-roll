@@ -1,7 +1,6 @@
 'use client';
 import { today, nice, clock } from '@/lib/format';
 import { useRecord } from '@/lib/useRecord';
-import { useApp } from './App';
 import { useShell } from './Shell';
 import { Pic } from './ui';
 
@@ -14,10 +13,10 @@ export default function MustFinish() {
 }
 
 function Item({ s, date, kind, r: saved }) {
-  const { toast } = useApp(), { go } = useShell(), { r, setTimes } = useRecord(s, date, saved);
+  const { go } = useShell(), { r, setTimes } = useRecord(s, date, saved);
   function save(e) {
     e.preventDefault();
-    if (setTimes({ out: e.currentTarget.elements.out.value })) toast(`${s.name}: finished for ${nice(date)}`);
+    setTimes({ out: e.currentTarget.elements.out.value }, `${s.name}: finished for ${nice(date)}`);
   }
   return <form className="mustrow" onSubmit={save}><Pic s={s} />
     <span className="grow"><b>{s.name}</b><small>{nice(date)}{r.in && `, in ${clock(r.in)}`}</small></span>

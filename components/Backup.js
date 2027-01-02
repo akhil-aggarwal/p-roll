@@ -4,7 +4,7 @@ import { saveFile, today, when } from '@/lib/format';
 import { useApp } from './App';
 import { Icon } from './icons';
 
-const ALL = ['staff', 'contacts', 'private', 'pay', 'items', 'itemRates', 'offpay', 'offwork', 'settings', 'attendance', 'history', 'payments', 'requests', 'warnings', 'locks', 'slips', 'opening', 'remarks', 'users'];
+const ALL = ['staff', 'contacts', 'private', 'esi', 'pay', 'items', 'itemRates', 'offpay', 'offwork', 'fixes', 'settings', 'attendance', 'history', 'payments', 'requests', 'warnings', 'locks', 'slips', 'opening', 'remarks', 'paylog', 'permlog', 'roles', 'users'];
 export default function Backup() {
   const { store, cfg, batch, toast } = useApp(), [busy, setBusy] = useState(false);
   async function save() {

@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { RELEASED, VERSION } from '@/lib/version';
 import { useApp } from './App';
 
 const WHY = {
@@ -19,6 +20,6 @@ export default function Login() {
   return (
     <div className="card" id="login"><h2>Sign in</h2><p>Use the Google account that the owner has added for you.</p>
       <button className="main bigbtn" disabled={busy} onClick={signIn}>{busy ? 'Opening Google…' : 'Sign in with Google'}</button>
-      {error && <p className="warn">{error}</p>}</div>
+      {error && <p className="warn">{error}</p>}<small>P-ROLL version {VERSION}, {RELEASED}</small></div>
   );
 }

@@ -7,11 +7,13 @@ service cloud.firestore {
     function my() { return get(/databases/$(db)/documents/users/$(me())).data; }
     function owner() { return signedIn() && my().role == 'owner'; }
     function team()  { return signedIn() && my().role in ['owner', 'staff']; }
-    // One tick in the permission chart. Attendance and payments are on unless an owner turns them off.
-    function can(p) {
-      return signedIn() && (my().role == 'owner'
-        || (my().role == 'staff' && my().get('perms', {}).get(p, p in ['attendance', 'payments']) == true));
+    // The ticks of the person's role. An account without a role has the first four.
+    function ticks() {
+      return my().get('roleId', '') == '' ? {'att_view': true, 'att_edit': true, 'pay_view': true, 'pay_add': true}
+        : get(/databases/$(db)/documents/roles/$(my().roleId)).data.perms;
     }
+    // One tick in the permission chart. Owners have them all.
+    function can(p) { return signedIn() && (my().role == 'owner' || (my().role == 'staff' && ticks().get(p, false) == true)); }
 
     // Owners decide who can sign in. Nobody can change or remove their own access,
     // so there is always an owner left.
@@ -22,6 +24,14 @@ service cloud.firestore {
         && request.resource.data.role in ['owner', 'staff'];
       allow delete: if owner() && email != me();
     }
+    // Only owners change what a role may do, so nobody can give themselves more.
+    match /roles/{id}   { allow read: if team(); allow write: if owner(); }
+    match /permlog/{id} { allow read, create: if owner(); }
+    // Phones that get notifications. Only the server reads them.
+    match /devices/{id} {
+      allow create, update: if team() && request.resource.data.uid == request.auth.uid && request.resource.data.email == me();
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
 
     // Everyone in the team sees names, photos and item names.
     match /staff/{id} {
@@ -31,19 +41,20 @@ service cloud.firestore {
           && request.resource.data.get('offHist', []) == (resource == null ? [] : resource.data.get('offHist', []));
       }
       allow read: if team();
-      allow create, update: if can('staff') && (can('salary') || sameOff());
+      allow create, update: if can('staff_edit') && (can('sal_edit') || sameOff());
+      allow delete: if can('staff_del');
     }
     // Asking to let someone work on their weekly off. Only an owner can allow it.
     match /offwork/{id} {
       allow read: if team();
-      allow create: if owner() || (can('attendance') && request.resource.data.state == 'waiting' && request.resource.data.by == request.auth.uid
+      allow create: if can('offwork') || (can('att_edit') && request.resource.data.state == 'waiting' && request.resource.data.by == request.auth.uid
         && id == request.resource.data.date + '_' + request.resource.data.staffId);
-      allow update: if owner();
+      allow update: if can('offwork');
     }
-    match /items/{id}    { allow read: if team(); allow create, update: if can('rates'); }
-    match /settings/{id} { allow read: if team(); allow write: if owner(); }
+    match /items/{id}    { allow read: if team(); allow create, update: if can('rates_edit'); allow delete: if can('rates_del'); }
+    match /settings/{id} { allow read: if team(); allow write: if can('settings'); }
     // A lock says only that a month is paid and closed. No amounts.
-    match /locks/{id}    { allow read: if team(); allow write: if owner(); }
+    match /locks/{id}    { allow read: if team(); allow write: if can('closing'); }
 
     match /attendance/{id} {
       function next() { return request.resource.data; }
@@ -60,13 +71,40 @@ service cloud.firestore {
           && (next().get('auto', '') in ['', 'late', 'early'] || can('fullDay')
             || (resource != null && resource.data.get('auto', '') == next().auto));
       }
+      // Adding one more roasted item is not a change.
+      function workAltered() {
+        return !next().work.hasAll(resource.data.work) || !next().get('spells', []).hasAll(resource.data.get('spells', []));
+      }
+      // Managers' saved entries lock after some minutes (Settings, 5 at first), counted by the database's clock.
+      function lockMins() { return exists(settings()) ? get(settings()).data.get('lockMins', 5) : 5; }
+      function fresh(k) { return resource.data.get(k, null) is timestamp && request.time < resource.data[k] + duration.value(lockMins(), 'm'); }
+      function worked(x) { return x in ['P', 'H', 'C']; }
+      function kindFree() {
+        return worked(resource.data.status) && worked(next().status)
+          && ((resource.data.out == '' && next().out != '') || (resource.data.work.size() == 0 && next().work.size() > 0)
+            || can('fullDay') || fresh('lockOut') || fresh('lockWork'));
+      }
+      function timely() {
+        return (((resource.data.status == '' || resource.data.status == next().status || kindFree()) && (resource.data.in == '' || resource.data.in == next().in)) || fresh('lockIn'))
+          && (resource.data.out == '' || resource.data.out == next().out || fresh('lockOut'))
+          && (!workAltered() || fresh('lockWork'));
+      }
+      // The time of saving is written once by the database and never moved.
+      function stamp(k, was, has) {
+        return next().get(k, null) == (resource == null ? null : resource.data.get(k, null))
+          || ((resource == null || resource.data.get(k, null) == null) && !was && has && next()[k] == request.time);
+      }
+      function stamped() {
+        return stamp('lockIn', resource != null && (resource.data.status != '' || resource.data.in != ''), next().status != '' || next().in != '')
+          && stamp('lockOut', resource != null && resource.data.out != '', next().out != '')
+          && stamp('lockWork', resource != null && resource.data.work.size() > 0, next().work.size() > 0);
+      }
       // Something already written is being changed.
       function altered() {
         return (resource.data.status != '' && resource.data.status != next().status)
           || (resource.data.in != '' && resource.data.in != next().in)
           || (resource.data.out != '' && resource.data.out != next().out)
-          || (resource.data.work.size() > 0 && resource.data.work != next().work)
-          || (resource.data.get('spells', []).size() > 0 && resource.data.spells != next().get('spells', []));
+          || workAltered();
       }
       // Then the old values must be saved in the change record at the same time.
       function recorded() {
@@ -76,7 +114,7 @@ service cloud.firestore {
           && h.before.out == resource.data.out && h.before.work == resource.data.work
           && h.before.get('spells', []) == resource.data.get('spells', []);
       }
-      // Managers may change only the last few days (Settings, 2 at first). Older days they can only finish.
+      // Managers may mark only the last few days (Settings, 2 at first). Older days they can only finish.
       function digit(a, b) { return int(id[a:a + 1]) * 10 + int(id[b:b + 1]); }
       function settings() { return /databases/$(db)/documents/settings/main; }
       function editDays() { return exists(settings()) ? get(settings()).data.get('editDays', 2) : 2; }
@@ -90,33 +128,71 @@ service cloud.firestore {
       function recent() {
         return request.time < day() + duration.value(editDays() * 1440 + 1110, 'm');
       }
-      allow read: if team();
-      allow create: if can('attendance') && valid() && open() && (owner() || (recent() && dayOpen()));
-      allow update: if can('attendance') && valid() && open() && (!altered() || recorded())
-        && (owner() || (dayOpen() && (recent() || (resource.data.status != '' && !altered()))));
+      // Clearing a whole entry needs the Delete tick, except to undo a wrong tap within a minute.
+      function clearOk() {
+        return resource.data.status == '' || next().status != '' || can('att_del')
+          || (resource.data.get('lockIn', null) is timestamp && request.time < resource.data.lockIn + duration.value(1, 'm'));
+      }
+      allow read: if can('att_view') || can('sal_view') || can('sheet');
+      allow create: if (can('att_edit') || can('fixes')) && valid() && open() && (can('fixes') || (recent() && dayOpen() && stamped()));
+      allow update: if (can('att_edit') || can('fixes')) && valid() && open() && (!altered() || recorded())
+        && (can('fixes') || (clearOk() && dayOpen() && stamped() && timely() && (recent() || (resource.data.status != '' && !altered()))));
       allow delete: if false;
+    }
+    // Asking an owner to change a locked entry.
+    match /fixes/{id} {
+      allow read: if team();
+      allow create: if can('att_edit') && request.resource.data.state == 'waiting' && request.resource.data.by == request.auth.uid;
+      allow update: if can('fixes');
     }
     // The change record can be added to, but never edited or deleted.
     match /history/{id} {
-      allow read: if owner();
-      allow create: if can('attendance') && request.resource.data.by == request.auth.uid;
+      allow read: if can('record');
+      allow create: if (can('att_edit') || can('fixes')) && request.resource.data.by == request.auth.uid;
     }
 
-    // Managers' payments go through the server (app/api/payment), which checks the limit.
-    match /payments/{id} { allow read: if can('payments') || can('salary'); allow write: if owner(); }
-    match /requests/{id} { allow read: if can('payments'); allow write: if owner(); }
+    // Money given by managers goes through the server (app/api/payment), which checks the limit.
+    match /payments/{id} {
+      function now() { return request.resource.data; }
+      function changed() { return now().diff(resource.data).affectedKeys(); }
+      // Changing or deleting a payment is allowed only together with a note of what it was before.
+      function noted(key) { return getAfter(/databases/$(db)/documents/paylog/$(key)).data.by == request.auth.uid
+        && getAfter(/databases/$(db)/documents/paylog/$(key)).data.paymentId == id
+        && getAfter(/databases/$(db)/documents/paylog/$(key)).data.before.amount == resource.data.amount; }
+      allow read: if can('pay_view') || can('sal_view');
+      allow create: if can('closing') || can('over');
+      allow update: if owner() || (can('closing') && changed().hasOnly(['settled', 'kind']))
+        || (can('pay_edit') && resource.data.settled == '' && changed().hasOnly(['amount', 'date', 'note', 'rev']) && noted(now().rev));
+      allow delete: if owner() || (can('pay_del') && resource.data.settled == '' && noted(id + '_del'));
+    }
+    match /paylog/{id} {
+      allow read: if can('over');
+      allow create: if (can('pay_edit') || can('pay_del')) && request.resource.data.by == request.auth.uid;
+      allow update: if can('over');
+    }
+    match /requests/{id} { allow read: if can('pay_view'); allow write: if can('over'); }
+    match /warnings/{id} { allow read, write: if can('over'); }
 
-    // Sensitive. Each needs its own tick.
-    match /contacts/{id}  { allow read, create, update: if can('staff'); }
-    match /private/{id}   { allow read, create, update: if can('ids'); }
-    match /pay/{id}       { allow read, create, update: if can('salary'); }
-    match /itemRates/{id} { allow read: if can('salary') || can('rates'); allow create, update: if can('rates'); }
-    match /slips/{id}     { allow read: if can('salary'); allow write: if owner(); }
-    match /opening/{id}   { allow read: if can('salary'); allow write: if owner(); }
-    match /remarks/{id}   { allow read: if can('salary'); allow write: if owner(); }
-    match /offpay/{id}    { allow read: if can('salary'); allow write: if owner(); }
-
-    // Owners only.
-    match /warnings/{id}  { allow read, write: if owner(); }
+    // Sensitive. Each needs its own tick. Emptying a saved number needs the Delete tick.
+    match /contacts/{id} { allow read: if can('staff_view'); allow create, update: if can('staff_edit'); allow delete: if can('staff_del'); }
+    match /private/{id} {
+      function kept(k) { return resource.data.get(k, '') == '' || request.resource.data.get(k, '') != ''; }
+      allow read: if can('ids_view');
+      allow create: if can('ids_edit');
+      allow update: if can('ids_edit') && (can('ids_del') || (kept('aadhaar') && kept('pan') && kept('account') && kept('ifsc')));
+      allow delete: if can('staff_del');
+    }
+    match /esi/{id} {
+      allow read: if can('esi_view');
+      allow create: if can('esi_edit');
+      allow update: if can('esi_edit') && (can('esi_del') || resource.data.no == '' || request.resource.data.no != '');
+      allow delete: if can('staff_del');
+    }
+    match /pay/{id}       { allow read: if can('sal_view'); allow create, update: if can('sal_edit'); allow delete: if can('staff_del'); }
+    match /itemRates/{id} { allow read: if can('sal_view') || can('rates_view'); allow create, update: if can('rates_edit'); allow delete: if can('rates_del'); }
+    match /slips/{id}     { allow read: if can('sal_view'); allow write: if can('closing'); }
+    match /opening/{id}   { allow read: if can('sal_view'); allow write: if can('closing'); }
+    match /remarks/{id}   { allow read: if can('sal_view'); allow write: if can('closing'); }
+    match /offpay/{id}    { allow read: if can('sal_view'); allow write: if can('closing'); }
   }
 }

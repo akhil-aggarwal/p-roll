@@ -11,7 +11,7 @@ import GiveMoney from './GiveMoney';
 import PersonMonth from './PersonMonth';
 
 export default function Home() {
-  const { data, cfg } = useApp(), { go, money, recent, warnings, requests, todo, noPay, offAsks } = useShell(), t = today();
+  const { data, cfg } = useApp(), { go, money, recent, warnings, requests, todo, noPay, offAsks, fixes } = useShell(), t = today();
   const [give, setGive] = useState(false), [person, setPerson] = useState(''), given = useRows('payments', [t, t]) || [];
   const staff = data.staff.filter(s => employedOn(s, t)), marked = (recent || []).filter(r => r.date === t && staff.some(s => s.id === r.staffId));
   const came = marked.filter(r => isWorking(r.status)).length, left = Object.values(money).reduce((n, m) => n + Math.max(0, m.balance), 0), keepPct = rulesOn(cfg, t).keepPct;
@@ -28,6 +28,7 @@ export default function Home() {
     {noPay.length > 0 && <button className="note urgent" onClick={() => go('staff')}><b>Set pay for {noPay.length === 1 ? noPay[0].name : `${noPay.length} new people`}</b><br />{noPay.length > 1 && `${noPay.slice(0, 5).map(s => s.name).join(', ')}${noPay.length > 5 ? ` and ${noPay.length - 5} more` : ''}. `}Nothing is earned until an owner sets it.</button>}
     {todo.length > 0 && <button className="note" onClick={() => go('alerts')}>{todo.length} attendance {todo.length === 1 ? 'reminder' : 'reminders'} to finish</button>}
     {offAsks.length > 0 && <button className="note urgent" onClick={() => go('alerts')}><b>{offAsks.length === 1 ? '1 person is' : `${offAsks.length} people are`} waiting for permission to work on an off day</b></button>}
+    {fixes.length > 0 && <button className="note urgent" onClick={() => go('alerts')}><b>{fixes.length === 1 ? '1 change request is' : `${fixes.length} change requests are`} waiting for you</b></button>}
     <button className="main bigbtn" onClick={() => setGive(true)}>Give money</button>
     {isTrial && <small>Sample staff and payments. Your trial entries stay in this browser only.</small>}
     <div className="row between"><h3>Money taken</h3><small>The line marks your {100 - keepPct}% limit</small></div>

@@ -8,7 +8,7 @@ import RegisterForm from './RegisterForm';
 import Backup from './Backup';
 
 // Screen, name, what it is for, icon, and the permission it needs ('owner' for owners only).
-const LIST = [['salary', 'Salary', 'Monthly pay, slips and balances', 'salary', 'salary'], ['staff', 'Staff', 'Register or edit people', 'staff', 'staff'], ['roast', 'Roasting', 'Kg roasted by each person', 'roast', 'owner'], ['rates', 'Roasting rates', 'Rate per kg for each item', 'rate', 'rates'], ['settings', 'Settings', 'Limits, units, groups and shifts', 'gear', 'owner'], ['accounts', 'Accounts and permissions', 'Who can sign in and what each one can do', 'lock', 'owner'], ['record', "Managers' record", 'Missed times, late entries and changes', 'bell', 'owner']];
+const LIST = [['salary', 'Salary', 'Monthly pay, slips and balances', 'salary', 'sal_view'], ['staff', 'Staff', 'Register or edit people', 'staff', 'staff_view'], ['roast', 'Roasting', 'Kg roasted by each person', 'roast', 'owner'], ['rates', 'Roasting rates', 'Rate per kg for each item', 'rate', 'rates_view'], ['settings', 'Settings', 'Limits, units, groups and shifts', 'gear', 'settings'], ['accounts', 'Accounts and permissions', 'Who can sign in and what each one can do', 'lock', 'owner'], ['record', "Managers' record", 'Missed times, late entries and changes', 'bell', 'record']];
 export default function More() {
   const { go } = useShell(), { owner, can } = useApp(), [sheet, setSheet] = useState(false);
   return <div className="list menu">

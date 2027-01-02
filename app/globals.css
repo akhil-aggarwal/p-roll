@@ -158,3 +158,6 @@ main .note.urgent{background:#fdeff0;border-color:#eba5ac;color:#8f1622;font-wei
 .closed.offday{justify-content:flex-end;gap:6px}main .drow.tapping:has(.offday){grid-template-columns:44px minmax(60px,1fr) auto}.drow.tapping .offday{grid-column:3}.offday .tag{background:color-mix(in srgb,var(--m) 13%,#fff);color:var(--m)}main .drow .offday button{padding:0 10px;min-height:44px;white-space:nowrap;flex:none}
 dialog .row>.cancel{flex:none}
 main .drow dialog button{padding:8px 12px}
+.perms{table-layout:fixed}.perms th:first-child{width:auto;min-width:0;max-width:none;position:static}.perms thead th{min-width:0;width:58px;font-size:13px;padding-inline:2px}.perms td{padding:2px}.perms th[scope=row]{overflow-wrap:anywhere}
+.version{margin-top:18px;text-align:center;color:var(--soft);font-size:13px}.offline{max-width:860px;margin:0 auto;padding:10px 16px;background:#fff3df;color:#7a4200;font-size:15px;font-weight:600}
+fieldset:disabled :is(input,select,textarea){background:#f1f4f9;color:var(--soft);opacity:1}

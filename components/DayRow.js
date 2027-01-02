@@ -12,19 +12,22 @@ import MoreSheet from './MoreSheet';
 const brief = t => clock(t).replace(/ [AP]M/, '');
 
 export default function DayRow({ s, date, saved, typing, onDayChanged }) {
-  const { toast, owner, batch, user } = useApp(), rec = useRecord(s, date, saved), { r, latest, plan, rule, short, locked, off, setTimes, setStatus } = rec;
+  const { toast, can, batch, user, store, ask: sure, fixFor } = useApp(), rec = useRecord(s, date, saved), { r, latest, plan, rule, short, locked, viewOnly, off, setTimes, setStatus } = rec;
   const [more, setMore] = useState(false), [ask, setAsk] = useState(false);
   const away = r.status === 'A' || r.status === 'O', worked = isWorking(r.status) ? hours(r.in, r.out) : 0;
 
   // On a weekly off: an owner allows the work at once, a manager asks for it with a reason.
   const mine = () => ({ date, staffId: s.id, by: user.uid, byName: user.name || user.email || '', at: new Date().toISOString() });
   function allow() { batch([['offwork', `${date}_${s.id}`, { ...(off === 'off' ? { ...mine(), reason: '' } : {}), state: 'approved', decided: { by: user.uid, byName: user.name || '', at: new Date().toISOString() } }, 'merge']]); toast(`${s.name} may work on this off day`); }
-  function send(e) { e.preventDefault(); batch([['offwork', `${date}_${s.id}`, { ...mine(), state: 'waiting', reason: e.currentTarget.reason.value.trim() }]]); setAsk(false); toast('Sent to the owners. Attendance opens after one of them allows it.'); }
+  function send(e) { e.preventDefault(); batch([['offwork', `${date}_${s.id}`, { ...mine(), state: 'waiting', reason: e.currentTarget.reason.value.trim() }]]).then(() => store.notify('offwork', `${date}_${s.id}`)); setAsk(false); toast('Sent to the owners. Attendance opens after one of them allows it.'); }
 
   const stamp = k => {
     if (date !== today()) return onDayChanged();
     const t = nowTime();
-    setTimes({ [k]: t }, `${s.name}: ${k === 'in' ? 'in' : 'out'} ${clock(t)}`);
+    const save = () => setTimes({ [k]: t }, `${s.name}: ${k === 'in' ? 'in' : 'out'} ${clock(t)}`, true), came = latest.current.in;
+    // In and Out share one place on the screen, so a second tap by mistake is easy.
+    if (k === 'out' && hours(came, t) < .5) return sure({ title: 'Mark Out now?', text: `${s.name} came at ${clock(came)}, just now. Is the person leaving?`, options: [['No, still working', null, 'main'], [`Yes, out ${clock(t)}`, save]] });
+    save();
   };
   const absent = () => setStatus(latest.current.status === 'A' ? '' : 'A', `${s.name}: ${latest.current.status === 'A' ? 'absent removed' : 'absent'}`);
 
@@ -41,7 +44,8 @@ export default function DayRow({ s, date, saved, typing, onDayChanged }) {
   }
 
   const note = short ? `Under ${rule.minMins / 60} hours, no pay` : { late: 'Late, half day', early: 'Left early, half day' }[r.auto] || (isMixed(r) ? 'Factory + roasting' : r.status === 'H' ? 'Half day' : r.status === 'C' ? 'Contract' : r.status === 'P' && !r.in && !r.out ? 'Present' : '');
-  const who = <div className="who"><b>{s.name}</b>{!typing && r.in && !away && <small className="times-line">{brief(r.in)}{r.out ? ` to ${brief(r.out)}` : ''}</small>}{note && <small className={short ? 'warn' : `m-${r.status}`}>{note}</small>}{worked >= 13 && <small className="warn">{num(worked)} hours, please check</small>}</div>;
+  const waiting = fixFor(`${date}_${s.id}`);
+  const who = <div className="who"><b>{s.name}</b>{!typing && r.in && !away && <small className="times-line">{brief(r.in)}{r.out ? ` to ${brief(r.out)}` : ''}</small>}{note && <small className={short ? 'warn' : `m-${r.status}`}>{note}</small>}{waiting && <small className="warn">Change asked</small>}{worked >= 13 && <small className="warn">{num(worked)} hours, please check</small>}</div>;
   const dots = <button className="dots" aria-label={`More for ${s.name}`} tabIndex={typing ? -1 : 0} onClick={() => setMore(true)}>⋯</button>;
   const abs = <button className={`m-A abs ${r.status === 'A' ? 'on' : ''}`} aria-label={`${s.name} absent`} aria-pressed={r.status === 'A'} tabIndex={typing ? -1 : 0} disabled={locked} onClick={absent}>A</button>;
   const next = !r.in && !r.out ? 'in' : !r.out ? 'out' : '';
@@ -49,7 +53,7 @@ export default function DayRow({ s, date, saved, typing, onDayChanged }) {
     <div className={`drow ${typing ? '' : 'tapping'}`} data-id={s.id}>
       {!typing && <Pic s={s} />}
       {who}
-      {off && !locked ? <span className="closed offday"><span className="m-O tag">{off === 'waiting' ? 'Waiting for owner' : off === 'rejected' ? 'Not allowed' : 'Weekly off'}</span>{owner ? <button onClick={allow}>Allow work</button> : off === 'off' && <button onClick={() => setAsk(true)}>Ask owner</button>}</span> : locked ? <span className="closed"><Icon name="lock" />{away ? STATUS[r.status] : r.in || r.out ? `${brief(r.in) || '?'} to ${brief(r.out) || '?'}` : STATUS[r.status] || 'Closed'}</span> : typing ? <>
+      {off && (!locked || can('offwork')) ? <span className="closed offday"><span className="m-O tag">{off === 'waiting' ? 'Waiting for owner' : off === 'rejected' ? 'Not allowed' : 'Weekly off'}</span>{can('offwork') ? <button onClick={allow}>Allow work</button> : off === 'off' && <button onClick={() => setAsk(true)}>Ask owner</button>}</span> : locked ? <span className="closed">{!viewOnly && <Icon name="lock" />}{away ? STATUS[r.status] : r.in || r.out ? `${brief(r.in) || '?'} to ${brief(r.out) || '?'}` : STATUS[r.status] || (off ? 'Weekly off' : viewOnly ? 'Not marked' : 'Closed')}</span> : typing ? <>
         <TimeBox label={`${s.name} in time`} value={away || (r.status && !r.in) ? { A: 'A', O: 'Off', P: 'P', H: 'H', C: 'C' }[r.status] : clock(r.in)} className={away ? `m-${r.status} on` : ''} row={s.id} onCommit={t => typed('in', t)} />
         <TimeBox label={`${s.name} out time`} value={away ? '' : clock(r.out)} disabled={away} row={s.id} onCommit={t => typed('out', t)} />
         {abs}{dots}

@@ -15,9 +15,9 @@ import { EditPayment } from './Payments';
 export const daysText = p => [p.present && `${p.present} present`, p.half && `${p.half} half`, p.short && `${p.short} too short`, p.hold && `${p.hold} on hold`, p.contractDays && `${p.contractDays} contract`, p.absent && `${p.absent} absent`, p.off && `${p.off} off`].filter(Boolean).join(', ') || 'No attendance';
 
 export default function PersonMonth({ id, ym = today().slice(0, 7), onClose }) {
-  const { store, user, owner, can, data, cfg, find, batch, toast, failed } = useApp(), { money, go } = useShell(), s = find('staff', id), pos = money[id];
+  const { store, user, can, data, cfg, find, batch, toast, failed } = useApp(), { money, go } = useShell(), s = find('staff', id), pos = money[id];
   const slips = useRows('slips', { ym }), slip = slips?.find(x => x.staffId === id), open = pos.months.find(x => x.ym === ym), m = slip || open;
-  const first = ym + '-01', last = monthDates(ym).at(-1), history = useRows('history', owner ? [first, last] : null) || [];
+  const first = ym + '-01', last = monthDates(ym).at(-1), history = useRows('history', can('record') ? [first, last] : null) || [];
   const [day, setDay] = useState(''), [give, setGive] = useState(false), [edit, setEdit] = useState(null), [sure, setSure] = useState(''), [remark, setRemark] = useState('');
   useEffect(() => { let on = true; store.get('remarks', `${ym}_${id}`).then(x => on && setRemark(x?.text || '')).catch(() => {}); return () => { on = false; }; }, [store, ym, id]);
   if (!slips) return <Modal onClose={onClose}><p>Loading…</p></Modal>;
@@ -48,7 +48,7 @@ export default function PersonMonth({ id, ym = today().slice(0, 7), onClose }) {
     } catch (e) { failed(e); }
   }
   async function print() {
-    if (owner) saveRemark();
+    if (can('closing')) saveRemark();
     const html = slipHTML({ staff: s, month: monthName(ym), m, pay, remark: remark.trim(), closed: !!slip, itemName: i => find('items', i)?.name || 'Item', rs, num, nice });
     if (window.claude?.use) { // the trial page cannot print, so it saves the slip as a file
       try { await saveFile(`salary-slip-${s.name.replace(/[^\p{L}\p{N}]+/gu, '-')}-${ym}.html`, `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Salary slip</title><style>${SLIP_CSS}</style>${html}`); } catch (e) { toast('Not downloaded: ' + (e.message || e.code)); }
@@ -74,11 +74,11 @@ export default function PersonMonth({ id, ym = today().slice(0, 7), onClose }) {
         {slip ? line('Final payment', rs(slip.final), 'total') : line(m.left < 0 || m.extra > 0 ? 'Extra taken, cut from next month' : 'Left to pay', rs(m.extra > 0 ? m.extra - Math.min(0, m.left) : Math.abs(m.left)), 'total')}
       </div>
       {p.issues.length > 0 && <div className="warn">{p.issues.map((x, i) => <div key={i}>{x}</div>)}</div>}
-      {owner && !slip && p.askOffs > 0 && <div className="alertbox calm"><p><b>{num(p.askOffs)} {p.askOffs === 1 ? 'off was' : 'offs were'} not taken.</b> Pay {rs(p.askOffs * p.oneDay)} extra for {p.askOffs === 1 ? 'it' : 'them'}?</p><div className="row" style={{ marginTop: 8 }}><button className="excel grow" onClick={() => payOffs(p.askOffs)}>Pay {rs(p.askOffs * p.oneDay)}</button><button className="cancel grow" onClick={() => payOffs(0)}>Do not pay</button></div></div>}
-      {owner && !slip && decided && p.unused > 0 && <div className="row between"><small>Unused offs: {decided.days ? 'extra pay allowed' : 'no extra pay'}, by {decided.byName}</small><button onClick={() => payOffs(null)}>Change</button></div>}
-      {!slip && <div className="row">{can('payments') && <button className="main grow" onClick={() => setGive(true)}>Give money</button>}{owner && <button className="excel grow" disabled={!!why} onClick={close}>{sure === 'close' ? (m.left > 0 ? `Tap again: ${rs(m.left)} given` : 'Tap again to close') : 'Mark as paid'}</button>}</div>}
-      {owner && !slip && why && <small>Mark as paid: {why}</small>}
-      <div className="row"><button className="grow" onClick={print}>{typeof window !== 'undefined' && window.claude ? 'Download salary slip' : 'Print salary slip'}</button>{owner && canOpen && <button className="remove" onClick={reopen}>{sure === 'open' ? 'Tap again to open' : 'Open again'}</button>}</div>
+      {can('closing') && !slip && p.askOffs > 0 && <div className="alertbox calm"><p><b>{num(p.askOffs)} {p.askOffs === 1 ? 'off was' : 'offs were'} not taken.</b> Pay {rs(p.askOffs * p.oneDay)} extra for {p.askOffs === 1 ? 'it' : 'them'}?</p><div className="row" style={{ marginTop: 8 }}><button className="excel grow" onClick={() => payOffs(p.askOffs)}>Pay {rs(p.askOffs * p.oneDay)}</button><button className="cancel grow" onClick={() => payOffs(0)}>Do not pay</button></div></div>}
+      {can('closing') && !slip && decided && p.unused > 0 && <div className="row between"><small>Unused offs: {decided.days ? 'extra pay allowed' : 'no extra pay'}, by {decided.byName}</small><button onClick={() => payOffs(null)}>Change</button></div>}
+      {!slip && <div className="row">{can('pay_add') && <button className="main grow" onClick={() => setGive(true)}>Give money</button>}{can('closing') && <button className="excel grow" disabled={!!why} onClick={close}>{sure === 'close' ? (m.left > 0 ? `Tap again: ${rs(m.left)} given` : 'Tap again to close') : 'Mark as paid'}</button>}</div>}
+      {can('closing') && !slip && why && <small>Mark as paid: {why}</small>}
+      <div className="row"><button className="grow" onClick={print}>{typeof window !== 'undefined' && window.claude ? 'Download salary slip' : 'Print salary slip'}</button>{can('closing') && canOpen && <button className="remove" onClick={reopen}>{sure === 'open' ? 'Tap again to open' : 'Open again'}</button>}</div>
 
       <div><h3>{daysText(p)}</h3><div className="cal">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x, i) => <span key={i} className="wd">{x}</span>)}{Array.from({ length: lead }, (_, i) => <span key={'x' + i} />)}
         {monthDates(ym).map(x => <button key={x} className={`cell ${byDay[x]?.short || byDay[x]?.hold ? 'm-S' : byDay[x] ? `m-${byDay[x].status}` : ''}`} disabled={x > today()} aria-pressed={day === x} aria-label={`${nice(x)}, ${byDay[x] ? STATUS[byDay[x].status] : 'not marked'}`} onClick={() => setDay(day === x ? '' : x)}>{Number(x.slice(8))}{paidOn.has(x) && <i>₹</i>}</button>)}</div></div>
@@ -91,11 +91,11 @@ export default function PersonMonth({ id, ym = today().slice(0, 7), onClose }) {
         {d?.off && d.extra > 0 && <small>Weekly off, work allowed by an owner</small>}
         {d?.work.map((w, i) => <small key={i}>{find('items', w.item)?.name || 'Item'}: {num(w.kg)} kg × ₹{num(w.rate)}{d.share < 100 && ` × ${d.share}%`} = {rs(w.amt)}</small>)}
         {m.payments.filter(x => x.date === day).map(x => <small key={x.id}>Money given: {rs(x.amount)}{x.note && `, ${x.note}`}</small>)}
-        {changes.map(h => <small key={h.id}>Changed by {h.byName || 'someone'}, {when(h.at)}. Before: {said(h.before)}</small>)}
-        {!slip && can('attendance') && <button onClick={() => { onClose(); go('day', { date: day }); }}>Open this day</button>}</div>}
+        {changes.map(h => <small key={h.id}>Changed by {h.byName || 'someone'}, {when(h.at)}{h.askedBy && `, asked by ${h.askedBy} (${h.reason})`}. Before: {said(h.before)}</small>)}
+        {!slip && can('att_view') && <button onClick={() => { onClose(); go('day', { date: day }); }}>Open this day</button>}</div>}
 
-      <div><h3>Money given</h3>{m.payments.map(x => <button key={x.id} className="payrow" disabled={!owner} onClick={() => !slip && setEdit({ ...x, settled: '' })}><span className="grow"><b>{nice(x.date)}</b><small>{[x.kind === 'final' ? 'Final payment' : x.note, x.reason && `Reason: ${x.reason}`, x.byName && `by ${x.byName}`, x.used < x.amount && `part of ${rs(x.amount)}`].filter(Boolean).join(', ')}</small></span><span className="money">{rs(x.used)}</span></button>)}{!m.payments.length && <p className="soft">None for this month.</p>}</div>
-      <label>Remarks for the slip<textarea rows={2} maxLength={400} readOnly={!owner} value={remark} onChange={e => setRemark(e.target.value)} onBlur={owner ? saveRemark : undefined} /></label>
+      <div><h3>Money given</h3>{m.payments.map(x => <button key={x.id} className="payrow" disabled={!can('pay_edit') && !can('pay_del')} onClick={() => !slip && setEdit({ ...x, settled: '' })}><span className="grow"><b>{nice(x.date)}</b><small>{[x.kind === 'final' ? 'Final payment' : x.note, x.reason && `Reason: ${x.reason}`, x.byName && `by ${x.byName}`, x.used < x.amount && `part of ${rs(x.amount)}`].filter(Boolean).join(', ')}</small></span><span className="money">{rs(x.used)}</span></button>)}{!m.payments.length && <p className="soft">None for this month.</p>}</div>
+      <label>Remarks for the slip<textarea rows={2} maxLength={400} readOnly={!can('closing')} value={remark} onChange={e => setRemark(e.target.value)} onBlur={can('closing') ? saveRemark : undefined} /></label>
       {give && <GiveMoney id={id} onClose={() => setGive(false)} />}
       {edit && <EditOpen id={edit.id} name={s.name} onClose={() => setEdit(null)} />}
     </div></Modal>

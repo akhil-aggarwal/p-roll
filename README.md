@@ -17,6 +17,7 @@ With no Firebase settings, it runs in trial mode with sample staff.
 8. **Firebase domain.** Authentication > Settings > Authorized domains: add your Vercel address.
 9. **First use.** Sign in as owner. Under More, add items in Roasting rates, then register staff. If you see "Sample staff", step 5 is missing.
 10. **App icon.** Open the site on the phone. Android Chrome: menu > Add to Home screen. iPhone Safari: Share > Add to Home Screen.
+11. **Notifications (optional).** Firebase > Project settings > Cloud Messaging > Web Push certificates > Generate key pair. In Vercel, add `NEXT_PUBLIC_FIREBASE_VAPID_KEY` with that text (not secret) and redeploy. Then each owner opens Alerts on their own phone and taps **Turn on notifications**. On an iPhone, do step 10 first. If nothing arrives, check that "Firebase Cloud Messaging API (V1)" shows Enabled on the same page.
 
 ## Check once before real use
 
@@ -26,9 +27,10 @@ Sign in as a manager and confirm that you cannot see Home, Salary or Staff. Ente
 
 - Only Google accounts listed under More > Accounts and permissions get in. Owners can add or remove accounts, but not their own.
 - `owner`: everything.
-- `staff` (managers): what an owner ticks in the permission chart. At first only attendance, roasting and payments. Extra ticks: attendance sheet, full pay for late days, adding staff, ID and bank details, salaries and balances, roasting rates. Firestore rules and the server enforce these too.
+- Every other account has a **role**. Owners make roles under More > Accounts and permissions and tick View, Edit and Delete for each item, plus extra rights such as Give money or Mark a month as paid. A tick counts at once. The role Manager starts with attendance, roasting and giving money. Firestore rules and the server enforce every tick.
+- A payment changed or deleted by someone who is not an owner is kept in `paylog` with the old values and a reason, and shows under Alerts.
 - When a manager adds a person, every owner sees "Set pay" on Home and under Alerts until it is set.
-- Always owners only: approving requests, changing payments, closing months, settings and accounts.
+- Always owners only: accounts, roles and the backup.
 - Signing out clears the copy kept on that device.
 
 ## Payments
@@ -44,10 +46,15 @@ Sign in as a manager and confirm that you cannot see Home, Salary or Staff. Ente
 - Phone, today: tap In, then Out. Computer or an earlier date: type 905, 530, A or O and press Enter. Nobody can be present without an In time.
 - Late by the limit in Settings (2 hours) makes a half day for daily and salaried staff. Only an owner can allow a full day.
 - A day without an Out time is on hold: no pay, no money from a manager, and the month cannot be closed. From the next day it stays under **Must finish** for managers until they fill it. Contract work without kg is the same. Owners get no alert; they can look under More > Managers' record.
-- Managers can change only the last 2 days (Settings). Older days they can finish, but not change.
-- Alerts: days not marked (managers and owners, from the next day), and missing out times or roasting work (managers, from 8 PM). They show inside the app, not as phone notifications.
+- Managers' saved entries lock 5 minutes after saving (Settings), counted by the database's clock. They can always fill in what is missing, such as Out or one more roasted item. Any other change goes to the owners as a request with a reason, under Alerts. Days older than 2 days (Settings) that were never marked also need a request.
+- The app asks before saving a time that looks like an AM and PM mix-up, or an Out less than half an hour after In.
+- Alerts: days not marked (managers and owners, from the next day), and missing out times or roasting work (managers, from 8 PM). They show inside the app. Phone notifications are only for requests that need an approval.
 - Working less than the limit in Settings (2 hours) gives no pay for that day to daily wage and salaried staff. For salaried staff it counts as a full off. Only an owner can allow the pay.
 - When something already written is changed, the old value, the person and the time are kept. Owners see it by tapping the day in the calendar.
+
+## Without internet
+
+After the app was opened once with internet, it also opens without. Attendance is saved on the device and sent later. Giving money (managers), downloads and signing in need internet.
 
 ## Backup
 
@@ -63,4 +70,4 @@ More > Download backup saves everything in one file, including Aadhaar and bank 
 
 ## Where things are
 
-`lib/pay.mjs` pay, `lib/ledger.mjs` balances, limits and closing, `lib/rules.mjs` late rule and limits, `lib/alerts.mjs` reminders, `lib/server/payment.mjs` the server check, `lib/store.js` Firebase, `components/` screens. `npm test` checks the rules. On your computer: `npm install`, copy `.env.example` to `.env.local`, `npm run dev`.
+`lib/pay.mjs` pay, `lib/ledger.mjs` balances, limits and closing, `lib/rules.mjs` late rule and limits, `lib/alerts.mjs` reminders, `lib/perms.mjs` roles and ticks, `lib/server/` the payment check and notifications, `public/sw.js` offline copy, `lib/version.js` the version shown, `lib/store.js` Firebase, `components/` screens. `npm test` checks the rules. On your computer: `npm install`, copy `.env.example` to `.env.local`, `npm run dev`.

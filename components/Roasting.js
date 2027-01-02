@@ -26,7 +26,7 @@ export default function Roasting() {
 const BLANK = { item: '', kg: '' }, SPELL = { from: '', to: '' }, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const full = lines => lines.filter(w => w.item && +w.kg > 0).map(w => ({ item: w.item, kg: +w.kg })), whole = list => list.filter(x => x.from && x.to).map(x => ({ from: x.from, to: x.to }));
 function RoastCard({ s, date, saved, missing }) {
-  const { data } = useApp(), { r, latest, plan, rule, old, off, locked, change } = useRecord(s, date, saved);
+  const { data, can, cfg } = useApp(), { r, latest, plan, rule, old, off, viewOnly, locked, change } = useRecord(s, date, saved);
   // Nothing is saved until the item and kg are there and, for someone who also did factory work, the roasting times.
   const [lines, setLines] = useState(r.work.length ? r.work : [BLANK]), [spells, setSpells] = useState(r.spells.length ? r.spells : [SPELL]), [want, setWant] = useState(null);
   const work = JSON.stringify(r.work), times = JSON.stringify(r.spells);
@@ -43,37 +43,42 @@ function RoastCard({ s, date, saved, missing }) {
     if (w.length && both && (!x.length || x.length < t.filter(y => y.from || y.to).length)) return;
     const next = { work: w, spells: w.length && both ? x : [], status: kind, auto: kind === 'C' ? '' : now.auto, none: w.length ? false : now.none };
     if (kind && !old) Object.assign(next, judge(s, { ...now, ...next }, rule, plan));
-    if (!Object.keys(next).every(k => same(next[k], now[k]))) change(next);
+    if (Object.keys(next).every(k => same(next[k], now[k]))) return;
+    // While a request waits for an owner, the card shows what is really saved.
+    if (change(next, `${s.name}: roasting saved`) === 'ask') { setLines(now.work.length ? now.work : [BLANK]); setSpells(now.spells.length ? now.spells : [SPELL]); setWant(null); }
   }
-  const put = l => { const n = l.length ? l : [BLANK]; setLines(n); save(n, spells, mixed); }, putTime = t => { const n = t.length ? t : [SPELL]; setSpells(n); save(lines, n, mixed); };
+  const put = l => { const n = l.length ? l : [BLANK]; setLines(n); }, putTime = t => { const n = t.length ? t : [SPELL]; setSpells(n); };
   const setLine = (i, c) => put(lines.map((w, j) => j === i ? { ...w, ...c } : w)), setSpell = (i, c) => putTime(spells.map((x, j) => j === i ? { ...x, ...c } : x));
   const half = lines.find(w => !!w.item !== +w.kg > 0), ready = full(lines).length > 0, noTime = mixed && ready && (!whole(spells).length || spells.some(x => !x.from !== !x.to));
   const wrong = mixed && ready && !noTime && spellProblem({ ...r, spells: whole(spells) }), roasted = roastHours(r.spells);
+  const draft = !same(full(lines), r.work) || (ready && (mixed ? !same(whole(spells), r.spells) : r.status === 'P' || r.status === 'H')) || (ready && mixed && r.status === 'C'), bare = !ready && r.work.length > 0;
   return (
     <section className={`card ${missing ? 'missing' : ''}`} data-id={s.id}>{top}
       <small>In {clock(r.in) || 'not marked'}{r.out && `, out ${clock(r.out)}`}</small>
       <fieldset disabled={locked}>
         <div className="marks">
-          <button className="m-C" aria-pressed={!mixed} onClick={() => { setWant('C'); save(lines, spells, false); }}>Only roasting</button>
-          <button className="m-P" aria-pressed={mixed} onClick={() => { setWant('P'); if (ready) save(lines, spells, true); }}>Factory work + roasting</button></div>
+          <button className="m-C" aria-pressed={!mixed} onClick={() => { setWant('C'); }}>Only roasting</button>
+          <button className="m-P" aria-pressed={mixed} onClick={() => { setWant('P'); }}>Factory work + roasting</button></div>
         {lines.map((w, i) => <div className="kg" key={i}>
           <select aria-label="Item roasted" value={w.item} onChange={e => setLine(i, { item: e.target.value })}><option value="">Item</option>{data.items.filter(x => x.active !== false || x.id === w.item).sort(byName).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-          <SyncInput type="number" inputMode="decimal" min="0" step="any" placeholder="kg" aria-label="Kg roasted" wait={700} value={w.kg} onCommit={v => setLine(i, { kg: v === '' ? '' : Math.max(0, +v) })} />
+          <SyncInput type="number" inputMode="decimal" min="0" step="any" placeholder="kg" aria-label="Kg roasted" value={w.kg} onCommit={v => setLine(i, { kg: v === '' ? '' : Math.max(0, +v) })} />
           {lines.length > 1 || w.item || w.kg ? <button className="remove" aria-label="Remove item" onClick={() => put(lines.filter((_, j) => j !== i))}>×</button> : <span />}
         </div>)}
         {half && <p className="warn">{half.item ? 'Enter the kg to save this item.' : 'Choose the item to save this kg.'}</p>}
         {full(lines).length === lines.length && <button onClick={() => put([...lines, BLANK])}>Add another item</button>}
         {mixed && spells.map((x, i) => <div className="kg spell" key={i}>
-          <label>Roasting from<SyncInput type="time" wait={900} value={x.from} onCommit={v => setSpell(i, { from: v })} /></label><label>Roasting to<SyncInput type="time" wait={900} value={x.to} onCommit={v => setSpell(i, { to: v })} /></label>
+          <label>Roasting from<SyncInput type="time" value={x.from} onCommit={v => setSpell(i, { from: v })} /></label><label>Roasting to<SyncInput type="time" value={x.to} onCommit={v => setSpell(i, { to: v })} /></label>
           {spells.length > 1 ? <button className="remove" aria-label="Remove roasting time" onClick={() => putTime(spells.filter((_, j) => j !== i))}>×</button> : <span />}</div>)}
-        {noTime && <p className="warn">Not saved yet. Enter the time roasting started and ended.</p>}
-        {wrong && <p className="warn">Not saved. The {wrong}.</p>}
+        {noTime && <p className="warn">Enter the time roasting started and ended.</p>}
+        {wrong && <p className="warn">Cannot be saved. The {wrong}.</p>}
         {mixed && r.spells.length > 0 && whole(spells).length === spells.length && <button onClick={() => setSpells([...spells, SPELL])}>Roasted again later: add time</button>}
-        {mixed && !noTime && !wrong && roasted > 0 && r.out && <p className="left all">{num(Math.max(0, hours(r.in, r.out) - roasted))} factory hours, {num(roasted)} roasting hours</p>}
+        {mixed && !draft && !noTime && !wrong && roasted > 0 && r.out && <p className="left all">{num(Math.max(0, hours(r.in, r.out) - roasted))} factory hours, {num(roasted)} roasting hours</p>}
+        {draft && (ready || bare) && <button className="main" disabled={!!half || noTime || !!wrong} onClick={() => save(lines, spells, mixed)}>{bare ? 'Remove roasting' : 'Save roasting'}</button>}
+        {draft && ready && !half && !noTime && !wrong && !can('fixes') && <small>Check the kg first. It locks {cfg.lockMins} minutes after saving.</small>}
         {r.none && <p className="left all">No roasting done this day</p>}
         {missing && !lines.some(w => w.item || w.kg) && <button onClick={() => change({ none: true }, `${s.name}: no roasting this day`)}>No roasting done</button>}
       </fieldset>
-      {locked && <small>This month is paid and closed.</small>}
+      {locked && <small>{viewOnly ? 'You can only view roasting.' : 'This month is paid and closed.'}</small>}
     </section>
   );
 }
